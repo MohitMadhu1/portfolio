@@ -1,0 +1,100 @@
+.icon { flex: none; overflow: visible; }
+
+/* the mouse wheel rolls, the chevrons and the ↓ key pulse in the same 1.4 s beat */
+.wheel { animation: roll 0.7s linear infinite; }
+@keyframes roll { to { transform: translateY(6px); } }
+.chev { animation: chev 1.4s ease-in infinite; }
+.chev2 { animation-delay: 0.2s; }
+@keyframes chev {
+  0% { opacity: 0.25; transform: translateY(-3px); }
+  40% { opacity: 1; }
+  100% { opacity: 0.25; transform: translateY(4px); }
+}
+
+.keys { display: inline-grid; justify-items: center; gap: 5px; flex: none; }
+.key {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 32px;
+  background: #fffdf8;
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 0 4px 0 var(--ink);
+}
+.keySm { width: 24px; height: 22px; border-width: 2px; border-radius: 6px; box-shadow: 0 3px 0 var(--ink); }
+.press { background: #ffd9c2; animation: press 1.4s infinite; }
+@keyframes press {
+  0%, 50%, 100% { transform: translateY(0); box-shadow: 0 4px 0 var(--ink); }
+  60%, 80% { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+}
+.keySm.press { animation-name: press-sm; }
+@keyframes press-sm {
+  0%, 50%, 100% { transform: translateY(0); box-shadow: 0 3px 0 var(--ink); }
+  60%, 80% { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+}
+.or {
+  font-family: var(--font-shantell), sans-serif;
+  font-feature-settings: 'calt' 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #4a5458;
+}
+
+/* ---- the card that shows the first time you need to walk */
+.coach {
+  position: fixed;
+  left: 50%;
+  bottom: 128px;
+  z-index: 20;
+  pointer-events: none;
+  transform: translateX(-50%) rotate(-1deg);
+  animation: coach-in 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+}
+@keyframes coach-in {
+  from { transform: translateX(-50%) translateY(24px) rotate(-1deg) scale(0.9); opacity: 0; }
+}
+.row { display: flex; align-items: center; gap: 14px; padding: 12px 20px 14px; }
+.desk { display: contents; }
+.touch { display: none; }
+.text {
+  margin: 0 0 0 6px;
+  font-family: var(--font-shantell), sans-serif;
+  font-feature-settings: 'calt' 0; /* Shantell's bouncy alternates mix big and small letters */
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--card-ink);
+  white-space: nowrap;
+}
+.text small { display: block; font-size: 13px; font-weight: 700; color: #4a5458; }
+.swap { animation: swap-in 0.35s steps(3, end) backwards; }
+@keyframes swap-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* ---- the two tiles under Start on the title screen */
+.tiles { display: flex; gap: 12px; }
+.tile { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px 10px; }
+.tileLabel {
+  font-family: var(--font-shantell), sans-serif;
+  font-feature-settings: 'calt' 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--card-ink);
+}
+.tileLabel small { display: block; font-size: 12px; font-weight: 700; color: #4a5458; }
+
+/* touch screens: no mouse or keys to show */
+@media (hover: none) {
+  .tiles { display: none; }
+  .desk { display: none; }
+  .touch { display: inline; }
+  .text { margin-left: 0; }
+}
+@media (max-width: 640px) {
+  .coach { bottom: 112px; }
+  .text { font-size: 16px; white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wheel, .chev, .press, .coach, .swap { animation: none; }
+}

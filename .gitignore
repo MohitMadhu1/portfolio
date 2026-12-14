@@ -1,0 +1,27 @@
+node_modules/
+.next/
+out/
+dist/
+playwright-report/
+test-results/
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets
+.env
+.env*.local
+.vercel
+
+# personal files and notes kept off GitHub (the public CV copy lives in public/resume)
+/MohitCV*.pdf
+/MohitResume*.pdf
+/plan.html
+/PORTFOLIO_PLAN.md
+
+# raw Blender sources (66 MB); the built models are in public/models
+/tools/blender/source/
+*.blend1
+
+# local Claude settings
+/.claude/settings.local.json

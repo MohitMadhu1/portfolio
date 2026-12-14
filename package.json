@@ -1,0 +1,46 @@
+{
+  "name": "mohit-walk-the-planet",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "detect-gpu": "^5.0.70",
+    "gsap": "^3.15.1",
+    "howler": "^2.2.4",
+    "maath": "^0.10.8",
+    "next": "^16.5.1",
+    "postprocessing": "^6.39.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
+    "troika-three-text": "^0.52.4",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/howler": "^2.2.12",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.187.0",
+    "eslint": "^9.27.0",
+    "eslint-config-next": "^16.5.1",
+    "prettier": "^3.10.2",
+    "simple-icons": "^16.40.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -1,0 +1,8 @@
+.next/
+node_modules/
+out/
+dist/
+plan.html
+PORTFOLIO_PLAN.md
+playwright-report/
+test-results/
