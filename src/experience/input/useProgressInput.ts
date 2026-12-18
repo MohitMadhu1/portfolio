@@ -361,7 +361,7 @@ export function useProgressInput(containerRef: React.RefObject<HTMLDivElement | 
     if (dir !== 0) {
       keyHoldSecRef.current = Math.min(0.25, keyHoldSecRef.current + dt);
       const accel = keyHoldSecRef.current / 0.25;
-      const maxSpeed = shift ? 6.0 : 2.6;
+      const maxSpeed = shift ? 6.0 : 2.2;
       const step = dir * maxSpeed * accel * dt * detentAtS(state.sTarget, state.foundBeats);
       state.nudgeSTarget(capAtStop(state.sTarget, step));
       lastInputMsRef.current = performance.now();

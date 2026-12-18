@@ -36,13 +36,13 @@ export function detentAtS(s: number, opened: readonly string[] = []): number {
   return (nearest ? READ_DETENT_MULTIPLIER : 1.0) * strideAtS(s);
 }
 
-/** One wheel notch (deltaY 100) moves the walk 1.1 m: close to a short tap of the arrow key. */
-export const WHEEL_FACTOR = 0.0135;
+/** One wheel notch (deltaY 100) moves the walk about 0.95 m: close to a short tap of the arrow key. */
+export const WHEEL_FACTOR = 0.0115;
 /**
  * The speed cap: scrolling may only put the walk target this far ahead of the walker, so even
- * a frantic spin tops out at a brisk walk (about MAX_LEAD * omega / 2 = 4.8 m/s; keys walk 2.6).
+ * a frantic spin tops out at a brisk walk (about MAX_LEAD * omega / 2 = 4.2 m/s; keys walk 2.2).
  */
-export const MAX_LEAD = 1.6;
+export const MAX_LEAD = 1.4;
 
 /** `delta` trimmed so the target stays within MAX_LEAD (times the street's stride) of the walker. */
 export function capLead(s: number, sTarget: number, delta: number): number {

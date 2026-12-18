@@ -46,8 +46,8 @@ describe('Section 6 input mapping and spring physics', () => {
     const farFromStop = 0.2; // first read stop in Zone 1 is u=0.18 (~3.02 m)
     const g = strideAtS(farFromStop); // gap glide: faster away from stops
     expect(detentAtS(farFromStop)).toBeCloseTo(g, 5);
-    expect(wheelDeltaToSDelta(0, 100, 0, farFromStop)).toBeCloseTo(1.35 * g, 5);
-    expect(wheelDeltaToSDelta(0, 500, 0, farFromStop)).toBeCloseTo(120 * 0.0135 * g, 5);
+    expect(wheelDeltaToSDelta(0, 100, 0, farFromStop)).toBeCloseTo(1.15 * g, 5);
+    expect(wheelDeltaToSDelta(0, 500, 0, farFromStop)).toBeCloseTo(120 * 0.0115 * g, 5);
   });
 
   it('glides through gaps but walks normally at every stop', () => {
@@ -60,7 +60,7 @@ describe('Section 6 input mapping and spring physics', () => {
   it('applies 0.4 reading detent within ±1.2 m of a read stop', () => {
     const firstStop = READ_STOPS[0];
     expect(detentAtS(firstStop.s)).toBe(0.4);
-    expect(wheelDeltaToSDelta(0, 100, 0, firstStop.s)).toBeCloseTo(1.35 * 0.4, 5);
+    expect(wheelDeltaToSDelta(0, 100, 0, firstStop.s)).toBeCloseTo(1.15 * 0.4, 5);
     expect(touchDeltaToSDelta(0, -100, firstStop.s)).toBeCloseTo(3.4 * 0.4, 5);
   });
 
