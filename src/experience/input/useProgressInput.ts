@@ -232,7 +232,7 @@ export function useProgressInput(containerRef: React.RefObject<HTMLDivElement | 
     if (state.introState === 'walking' && !inCutscene && !state.openBeatId) {
       const want = walkSpeed(state.sTarget, isHurrying(), state.leftStop?.id);
       // speeding up is gradual (a skip too); slowing follows the braking curve, which is gentle
-      const up = (isHurrying() ? 3 : 0.9) * dt;
+      const up = (isHurrying() ? 3 : 1.4) * dt;
       paceRef.current = Math.min(want, paceRef.current + up);
       const step = paceRef.current * dt;
       state.nudgeSTarget(capAtStop(state.sTarget, capLead(state.s, state.sTarget, step)));
