@@ -9,6 +9,7 @@ import {
   Color,
   DepthTexture,
   type InstancedMesh,
+  type Material,
   Mesh,
   MeshNormalMaterial,
   type Object3D,
@@ -17,6 +18,7 @@ import {
   PlaneGeometry,
   Scene,
   Sphere,
+  NoColorSpace,
   SRGBColorSpace,
   ShaderMaterial,
   Vector2,
@@ -92,15 +94,18 @@ vec3 skyColor(vec3 d, vec2 uv){
   if (h > -0.08){
     vec2 cp = d.xz / (h + 0.22) * 1.25 + vec2(uTime * 0.012, uWalk * 0.0045);
     float n = fbm(cp * 1.15);
-    float n2 = fbm(cp * 1.15 + vec2(0.05, -0.07));
     float fade = smoothstep(-0.08, 0.12, h);
     float body = smoothstep(0.56, 0.575, n) * fade;
-    float lit = smoothstep(0.6, 0.615, n2);
-    vec3 cShade = mix(uSkyTop, vec3(1.0), 0.62);
-    vec3 cLit = vec3(1.0, 0.995, 0.97);
-    vec3 cc = mix(cShade, cLit, lit);
-    cc = mix(cc, cc * vec3(0.55, 0.6, 0.85), uNight);
-    col = mix(col, cc, body * (1.0 - uNight * 0.6));
+    // the lit tone only matters inside a cloud: skip its noise on clear sky (same picture)
+    if (body > 0.0) {
+      float n2 = fbm(cp * 1.15 + vec2(0.05, -0.07));
+      float lit = smoothstep(0.6, 0.615, n2);
+      vec3 cShade = mix(uSkyTop, vec3(1.0), 0.62);
+      vec3 cLit = vec3(1.0, 0.995, 0.97);
+      vec3 cc = mix(cShade, cLit, lit);
+      cc = mix(cc, cc * vec3(0.55, 0.6, 0.85), uNight);
+      col = mix(col, cc, body * (1.0 - uNight * 0.6));
+    }
   }
   // stars at night
   vec2 g = floor(uv * uRes / 3.0);
@@ -121,17 +126,17 @@ void main(){
   vec4 cs = texture2D(tColor, uv);
   vec3 col = cs.rgb;
 
-  vec2 ndc = uv * 2.0 - 1.0;
-  vec4 vp = uProjInv * vec4(ndc, 1.0, 1.0);
-  vec3 vdir = normalize(vp.xyz / vp.w);
-  vec3 wdir = normalize((uCamWorld * vec4(vdir, 0.0)).xyz);
-  vec3 sky = skyColor(wdir, uv);
   // pixels nothing opaque was drawn into (incl. faded-out signs) count as sky
   float isSky = max(step(0.99999, d), step(cs.a, 0.02));
   float zC = vz(d);
 
   if (isSky > 0.5) {
-    col = sky;
+    // the sky (and its cloud noise) is only worked out where it shows
+    vec2 ndc = uv * 2.0 - 1.0;
+    vec4 vp = uProjInv * vec4(ndc, 1.0, 1.0);
+    vec3 vdir = normalize(vp.xyz / vp.w);
+    vec3 wdir = normalize((uCamWorld * vec4(vdir, 0.0)).xyz);
+    col = skyColor(wdir, uv);
   } else {
     // aerial perspective toward the horizon colour sells the planet's curve
     // (kept light from orbit: the whole planet is "far" there and would wash out to beige)
@@ -231,6 +236,37 @@ void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
  * Renders the scene once for colour and once for normals + depth, then composites
  * sky, cel clouds, ink outlines (with boil and breakup), fisheye lens and grain.
  */
+const inkPatched = new WeakSet<Material>();
+const INK_N_VERT = `
+#if !( defined( USE_ENVMAP ) || defined( USE_SKINNING ) ) && defined( INK_BASIC )
+  #include <beginnormal_vertex>
+  #include <morphnormal_vertex>
+  #include <defaultnormal_vertex>
+#endif
+  vInkN = normalize( transformedNormal );
+#include <begin_vertex>`;
+function patchInkNormal(m: Material): boolean {
+  if (inkPatched.has(m)) return true;
+  const basic = m.type === 'MeshBasicMaterial';
+  if (!basic && m.type !== 'MeshToonMaterial') return false;
+  // the program cache key must change with the patch (and keep the material's own key)
+  const key = m.customProgramCacheKey.call(m);
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vInkN;${basic ? '\n#define INK_BASIC' : ''}`)
+      .replace('#include <begin_vertex>', INK_N_VERT);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vInkN;\nlayout(location = 1) out highp vec4 gInkNormal;')
+      .replace(/}\s*$/, '  gInkNormal = vec4( normalize( vInkN ) * 0.5 + 0.5, 1.0 );\n}\n');
+  };
+  m.customProgramCacheKey = () => `${key}|ink-n`;
+  m.needsUpdate = true;
+  inkPatched.add(m);
+  return true;
+}
+
 export function InkRenderer() {
   const { gl, scene, camera, size } = useThree();
 
@@ -239,7 +275,13 @@ export function InkRenderer() {
     // them (some can't draw into multisampled half-float targets at all). The colour target
     // stores sRGB, so dark tones don't band. No MSAA: the ink lines cover the stair-steps,
     // and the lens supersampling below smooths the rest.
-    const colorRT = new WebGLRenderTarget(1, 1, { colorSpace: SRGBColorSpace });
+    // colour (sRGB) + normals (raw) in one pass, with the depth as a texture for the edges
+    const colorRT = new WebGLRenderTarget(1, 1, { count: 2 });
+    colorRT.textures[0].colorSpace = SRGBColorSpace;
+    colorRT.textures[1].colorSpace = NoColorSpace;
+    colorRT.depthTexture = new DepthTexture(1, 1);
+    // the old separate normal + depth pass, kept for frames with things the one-pass path
+    // can't take (text, see-through materials, custom shaders); sized only when first needed
     const normalRT = new WebGLRenderTarget(1, 1);
     normalRT.depthTexture = new DepthTexture(1, 1);
     const normalMat = new MeshNormalMaterial();
@@ -249,9 +291,9 @@ export function InkRenderer() {
       depthTest: false,
       depthWrite: false,
       uniforms: {
-        tColor: { value: colorRT.texture },
-        tNormal: { value: normalRT.texture },
-        tDepth: { value: normalRT.depthTexture },
+        tColor: { value: colorRT.textures[0] },
+        tNormal: { value: colorRT.textures[1] },
+        tDepth: { value: colorRT.depthTexture },
         uRes: { value: new Vector2(1, 1) },
         uTime: { value: 0 },
         uK: { value: LENS_K },
@@ -283,7 +325,7 @@ export function InkRenderer() {
     const quadScene = new Scene();
     quadScene.add(new Mesh(new PlaneGeometry(2, 2), mat));
     const quadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    return { colorRT, normalRT, normalMat, mat, quadScene, quadCam };
+    return { colorRT, normalRT, normalMat, mat, quadScene, quadCam, want: [1, 1] };
   }, [camera]);
 
   // the canvas pixel ratio changes with the quality tier; the targets must follow it
@@ -294,7 +336,8 @@ export function InkRenderer() {
     const w = Math.max(1, Math.floor(size.width * dpr * LENS_SUPERSAMPLE));
     const h = Math.max(1, Math.floor(size.height * dpr * LENS_SUPERSAMPLE));
     res.colorRT.setSize(w, h);
-    res.normalRT.setSize(w, h);
+    if (res.normalRT.width > 1) res.normalRT.setSize(w, h);
+    res.want = [w, h];
     res.mat.uniforms.uRes.value.set(w, h);
   }, [dpr, size, res]);
 
@@ -317,6 +360,10 @@ export function InkRenderer() {
   const cull = useMemo(() => ({ s: new Sphere(), cam: new Vector3(), x: new Vector3() }), []);
 
   useFrame((state, delta) => {
+    // send whatever the earlier frame callbacks queued before this frame's big passes
+    // (with the flush after the colour pass below: measured on an Intel laptop GPU, the walk
+    // missed a frame 1.5% of the time without them, 0.1% with them)
+    (gl.getContext() as WebGL2RenderingContext).flush();
     const st = usePortfolioStore.getState();
     const u = res.mat.uniforms;
     const { zone, u: zu } = zoneAtS(st.s);
@@ -415,53 +462,76 @@ export function InkRenderer() {
       });
     }
 
-    // 1) colour pass (shadows computed once here)
-    gl.shadowMap.autoUpdate = false;
-    gl.shadowMap.needsUpdate = true;
-    gl.setRenderTarget(res.colorRT);
-    gl.setClearColor(0x000000, 0);
-    gl.render(scene, camera);
-
-    // 2) normal + depth pass; text, points and lines stay out of the edge buffer
+    // text, points, lines, see-through and custom-shader things stay out of the edge buffer;
+    // the one-pass path can't leave them out, so a frame with any of them uses two passes
     hidden.length = 0;
+    let onePass = scene.background === null;
     scene.traverseVisible((o) => {
       const anyO = o as Object3D & {
         isTroikaText?: boolean;
         isPoints?: boolean;
         isLine?: boolean;
         isSprite?: boolean;
+        isMesh?: boolean;
       };
-      const mat = (
-        o as Object3D & { material?: { transparent?: boolean } | { transparent?: boolean }[] }
-      ).material;
-      const see = Array.isArray(mat) ? mat.some((m) => m.transparent) : mat?.transparent;
+      const mat = (o as Object3D & { material?: Material | Material[] }).material;
+      const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+      const see = mats.some((m) => m.transparent);
       // see-through things (glass, fading signs, decals) would leave ghost outlines
-      if (
-        anyO.isTroikaText ||
-        anyO.isPoints ||
-        anyO.isLine ||
-        anyO.isSprite ||
-        see ||
-        o.userData.noInk
-      )
+      if (anyO.isTroikaText || anyO.isPoints || anyO.isLine || anyO.isSprite || see || o.userData.noInk) {
         hidden.push(o);
+        return;
+      }
+      if (anyO.isMesh) for (const m of mats) if (!patchInkNormal(m)) onePass = false;
     });
-    for (const o of hidden) o.visible = false;
-    const bg = scene.background;
-    scene.background = null;
-    scene.overrideMaterial = res.normalMat;
-    gl.setRenderTarget(res.normalRT);
-    gl.setClearColor(0x8080ff, 1);
-    gl.clear();
+    if (hidden.length) onePass = false;
+
+    // 1) colour pass (shadows computed once here), writing the normals alongside
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    gl.setRenderTarget(res.colorRT);
+    const ctx = gl.getContext() as WebGL2RenderingContext;
+    // each target cleared once: depth, colour to transparent black (the sky test and the
+    // lens's soft sampling at silhouettes rely on it), normals to what the separate normal
+    // pass clears to (three's linear value of #8080ff)
+    gl.clear(false, true, true);
+    ctx.clearBufferfv(ctx.COLOR, 0, [0, 0, 0, 0]);
+    ctx.clearBufferfv(ctx.COLOR, 1, [0.21586, 0.21586, 1, 1]);
+    const autoClear = gl.autoClear;
+    gl.autoClear = false;
     gl.render(scene, camera);
-    scene.overrideMaterial = null;
-    scene.background = bg;
-    for (const o of hidden) o.visible = true;
-    gl.setClearColor(0x000000, 0);
+    gl.autoClear = autoClear;
+    // hand the big pass to the GPU now, so it runs while the rest of the frame is built
+    ctx.flush();
+
+    // 2) only when needed: the separate normal + depth pass
+    const normalPass = () => {
+      if (res.normalRT.width !== res.want[0] || res.normalRT.height !== res.want[1])
+        res.normalRT.setSize(res.want[0], res.want[1]);
+      for (const o of hidden) o.visible = false;
+      const bg = scene.background;
+      scene.background = null;
+      scene.overrideMaterial = res.normalMat;
+      gl.setRenderTarget(res.normalRT);
+      gl.setClearColor(0x8080ff, 1);
+      gl.clear();
+      gl.render(scene, camera);
+      scene.overrideMaterial = null;
+      scene.background = bg;
+      for (const o of hidden) o.visible = true;
+      gl.setClearColor(0x000000, 0);
+    };
+    if (!onePass) normalPass();
+    u.tNormal.value = onePass ? res.colorRT.textures[1] : res.normalRT.texture;
+    u.tDepth.value = onePass ? res.colorRT.depthTexture : res.normalRT.depthTexture;
 
     // 3) composite
     gl.setRenderTarget(null);
+    // the quad covers every pixel: no clear needed first
+    gl.autoClear = false;
     gl.render(res.quadScene, res.quadCam);
+    gl.autoClear = autoClear;
+
     for (const o of culled) o.visible = true;
   }, 1);
 

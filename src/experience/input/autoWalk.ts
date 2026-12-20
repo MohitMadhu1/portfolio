@@ -57,11 +57,11 @@ export function continueOn(): boolean {
   return true;
 }
 
-/** ← / Backspace: the previous page, or back to the letter before (opened again from its start). */
+/** ← / Backspace: the previous narration line or page, or back to the letter before (opened again from its start). */
 export function goBack(): boolean {
   const st = usePortfolioStore.getState();
   if (st.introState !== 'walking' || st.fastTravel?.active) return false;
-  if (st.cutscene && st.cutscene.release === null) return false;
+  if (st.cutscene && st.cutscene.release === null) return st.backCutscene();
   st.markInteracted();
   if (st.openBeatId && st.letterPage > 0) {
     turnLetterPage(-1, { force: true });

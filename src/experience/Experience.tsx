@@ -131,7 +131,10 @@ export function Experience({ heatmap }: { heatmap?: HeatmapSummary }) {
           shadows={{ type: PCFShadowMap }}
           dpr={dprForTier(quality)}
           camera={{ position: [0, 29, 100], fov: 62, near: 0.15, far: 420 }}
-          gl={{ antialias: false, powerPreference: 'high-performance' }}
+          // opaque and without a screen depth buffer: the ink pass paints every pixel itself
+          // (alpha 1) and draws only a full-screen quad here, so the browser needn't blend the
+          // canvas over the page, and no depth buffer is cleared that nothing reads
+          gl={{ antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' }}
         >
           <SceneRoot containerRef={containerRef} heatmap={heatmap} />
         </Canvas>

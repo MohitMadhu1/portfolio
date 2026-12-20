@@ -51,6 +51,8 @@ export type StoreState = {
   stepCutscene: (dt: number) => void;
   /** Scroll / Space / ↓: finish the line if still appearing, else go to the next one. */
   advanceCutscene: () => void;
+  /** ← / Backspace: the line before, shown whole (false on the first line). */
+  backCutscene: () => boolean;
   endCutscene: () => void;
   /** Zones count as seen without a cutscene too. */
   markZoneSeen: (zoneIndex: number) => void;
@@ -160,6 +162,14 @@ export const usePortfolioStore = create<StoreState>((set, get) => ({
     } else {
       set({ cutscene: { ...c, release: c.t } });
     }
+  },
+  backCutscene: () => {
+    const c = get().cutscene;
+    if (!c || c.release !== null || c.line === 0) return false;
+    const text = (chapterForZone(ZONES[c.zoneIndex].id)?.lines ?? [])[c.line - 1] ?? '';
+    // fully shown from now, so it gets its whole read before moving on by itself
+    set({ cutscene: { ...c, line: c.line - 1, lineStart: c.t - 0.1 - text.length / NARRATION_CPS } });
+    return true;
   },
   endCutscene: () => {
     const c = get().cutscene;
