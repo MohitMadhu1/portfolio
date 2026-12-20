@@ -1253,8 +1253,18 @@ a.zone-head__place:hover { text-decoration: underline 2px var(--accent); text-un
 .letter__bar i { position: absolute; inset: 0; background: var(--accent); transform-origin: left; }
 .letter__bar i.is-run { animation: bar-fill linear 1.4s both; }
 .letter__bar i.is-full { transform: none; }
-/* reading with the pointer on the letter pauses it */
-.letter:hover .letter__bar i.is-run { animation-play-state: paused; }
+/* moving the pointer on the letter holds it while it moves (see Letter), and says so */
+.letter.is-paused .letter__bar i.is-run { animation-play-state: paused; opacity: 0.45; }
+.letter__paused {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(23, 22, 28, 0.08);
+  font: 800 10px var(--font-rubik), system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 @keyframes bar-fill { from { transform: scaleX(0); } }
 .letter__nav--next { margin-left: auto; }
 .letter__nav-label { display: inline-flex; align-items: center; gap: 7px; }

@@ -222,6 +222,9 @@ function readableOn(hex: string, bg: string): string {
   return '#17161c';
 }
 
+/** How long a letter stays held after the mouse stops moving on it (ms). */
+const PAUSE_AFTER_MOVE = 700;
+
 export function Letter({ stop }: { stop: LandmarkItem }) {
   const page = usePortfolioStore((st) => Math.min(st.letterPage, stop.cards.length - 1));
   const dir = usePortfolioStore((st) => st.letterDir);
@@ -244,6 +247,14 @@ export function Letter({ stop }: { stop: LandmarkItem }) {
   // the first page waits for the letter to arrive; later pages start at once
   const lead = page === 0 && dir > 0 ? 1.1 : 0;
   const brand = card.brand ? BRANDS[card.brand] : undefined;
+  // moving the mouse on the letter holds its page; it plays on PAUSE_AFTER_MOVE after the mouse
+  // stops (a cursor merely resting there, often still from the Start button, never holds it)
+  const pageKey = `${stop.id}:${page}`;
+  const [pausedOn, setPausedOn] = useState<string | null>(null);
+  const moved = useRef(0);
+  const resume = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(resume.current), []);
+  const paused = pausedOn === pageKey;
   return (
     <>
       {brand ? (
@@ -255,8 +266,25 @@ export function Letter({ stop }: { stop: LandmarkItem }) {
         </div>
       ) : null}
       <div
-        className="letter"
+        className={paused ? 'letter is-paused' : 'letter'}
         data-hud
+        onPointerMove={(e) => {
+          // real movement only: a letter sliding in under a still cursor moves nothing
+          if (e.pointerType !== 'mouse' || (!e.movementX && !e.movementY)) return;
+          moved.current += Math.abs(e.movementX) + Math.abs(e.movementY);
+          if (moved.current <= 6) return;
+          if (!paused) setPausedOn(pageKey);
+          clearTimeout(resume.current);
+          resume.current = setTimeout(() => {
+            moved.current = 0;
+            setPausedOn(null);
+          }, PAUSE_AFTER_MOVE);
+        }}
+        onPointerLeave={() => {
+          clearTimeout(resume.current);
+          moved.current = 0;
+          setPausedOn(null);
+        }}
         // a themed page takes its colours from its brand's stylesheet rules instead
         data-brand={card.brand}
         style={
@@ -286,6 +314,7 @@ export function Letter({ stop }: { stop: LandmarkItem }) {
                 <span>{chapter.sub}</span>
               ) : null}
             </span>
+            {paused ? <span className="letter__paused">Paused</span> : null}
             {stop.cards.length > 1 ? (
               <span className="letter__count">
                 {page + 1}/{stop.cards.length}
