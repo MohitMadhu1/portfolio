@@ -6,6 +6,7 @@ import { ZONES } from '@/content/zones';
 import type { Card } from '@/content/cards';
 import { toolMark } from '@/content/toolLogo';
 import { pageSeconds, readSeconds, turnLetterPage } from '@/experience/info/letter';
+import { continueOn } from '@/experience/input/autoWalk';
 import { LANDMARKS_BY_ZONE, type LandmarkItem } from '@/experience/info/reveal';
 import { sectionForZone } from '@/content/sections';
 import { usePortfolioStore } from '@/experience/state/store';
@@ -345,7 +346,8 @@ export function Letter({ stop }: { stop: LandmarkItem }) {
               type="button"
               key={`next-${stop.id}-${page}`}
               className="letter__nav letter__nav--next"
-              onClick={() => turnLetterPage(1, { force: true })}
+              // the same press as Space, with its pause between pages
+              onClick={() => continueOn()}
             >
               <span className="letter__nav-fill" aria-hidden />
               <span className="letter__nav-label">

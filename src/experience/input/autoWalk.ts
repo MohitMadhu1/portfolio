@@ -28,6 +28,13 @@ export const stopHurry = () => {
 /** Space can't be spammed through the CV: presses closer together than this are ignored (ms). */
 export const CONTINUE_COOLDOWN = 650;
 let lastContinue = -Infinity;
+/** A letter's page stays up at least this long before Space or Next turns it (ms), so a run of
+ * quick presses can't flick through a whole letter unread. */
+export const PAGE_HOLD = 1700;
+let pageShownAt = -Infinity;
+usePortfolioStore.subscribe((st, prev) => {
+  if (st.openBeatId !== prev.openBeatId || st.letterPage !== prev.letterPage) pageShownAt = performance.now();
+});
 
 export function continueOn(): boolean {
   const st = usePortfolioStore.getState();
@@ -35,6 +42,8 @@ export function continueOn(): boolean {
   st.markInteracted();
   const now = performance.now();
   if (now - lastContinue < CONTINUE_COOLDOWN) return true;
+  // a page still inside its hold just ignores the press (without restarting the cooldown)
+  if (st.openBeatId && !(st.cutscene && st.cutscene.release === null) && now - pageShownAt < PAGE_HOLD) return true;
   lastContinue = now;
   if (st.cutscene && st.cutscene.release === null) {
     if (st.cutscene.t > 0.4) st.advanceCutscene();

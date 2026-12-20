@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
 import { CV } from '@/content/cv';
 import { YEAR_WEEKS, getGitHubHeatmap } from '@/content/githubHeatmap';
@@ -10,58 +11,6 @@ export const metadata: Metadata = {
   title: `Résumé · ${CV.identity.name}`,
   description: CV.careerObjective,
 };
-
-function CharacterPortraitSvg() {
-  return (
-    <svg
-      width="64"
-      height="64"
-      viewBox="0 0 64 64"
-      role="img"
-      aria-label="Stylised character portrait of Mohit Madhu"
-    >
-      <rect width="64" height="64" rx="10" fill="#FFE3B8" />
-      <path
-        d="M14 58c2-11 10-16 18-16s16 5 18 16"
-        fill="#FF5A1F"
-        stroke="#17161C"
-        strokeWidth="2.5"
-      />
-      <circle cx="32" cy="29" r="13" fill="#F2C29B" stroke="#17161C" strokeWidth="2.5" />
-      <path d="M19 26c1-9 7-13 13-13 8 0 13 5 13 13-3-3-7-4-13-4s-9 1-13 4Z" fill="#17161C" />
-      <circle cx="27" cy="30" r="1.8" fill="#17161C" />
-      <circle cx="37" cy="30" r="1.8" fill="#17161C" />
-      <path
-        d="M28 35c2.5 2 5.5 2 8 0"
-        fill="none"
-        stroke="#17161C"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <path d="M16 29a16 16 0 0 1 32 0" fill="none" stroke="#2B2B33" strokeWidth="3" />
-      <rect
-        x="13"
-        y="25"
-        width="5"
-        height="9"
-        rx="2"
-        fill="#2B2B33"
-        stroke="#17161C"
-        strokeWidth="1.5"
-      />
-      <rect
-        x="46"
-        y="25"
-        width="5"
-        height="9"
-        rx="2"
-        fill="#2B2B33"
-        stroke="#17161C"
-        strokeWidth="1.5"
-      />
-    </svg>
-  );
-}
 
 export default async function ResumePage() {
   const heatmap = await getGitHubHeatmap(YEAR_WEEKS);
@@ -102,7 +51,13 @@ export default async function ResumePage() {
             </div>
           </div>
           <div className="resume-avatar">
-            <CharacterPortraitSvg />
+            <Image
+              src="/resume/mohit-portrait.webp"
+              alt={`Cartoon portrait of ${CV.identity.name}`}
+              width={78}
+              height={78}
+              priority
+            />
           </div>
         </header>
 
