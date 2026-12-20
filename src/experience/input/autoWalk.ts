@@ -28,12 +28,15 @@ export const stopHurry = () => {
 /** Space can't be spammed through the CV: presses closer together than this are ignored (ms). */
 export const CONTINUE_COOLDOWN = 650;
 let lastContinue = -Infinity;
-/** A letter's page stays up at least this long before Space or Next turns it (ms), so a run of
- * quick presses can't flick through a whole letter unread. */
-export const PAGE_HOLD = 1700;
+/** A letter's page, or a line of Mohit's narration, stays up at least this long before Space or
+ * Next moves on (ms), so a run of quick presses can't flick through anything unread. */
+export const PAGE_HOLD = 3000;
 let pageShownAt = -Infinity;
 usePortfolioStore.subscribe((st, prev) => {
-  if (st.openBeatId !== prev.openBeatId || st.letterPage !== prev.letterPage) pageShownAt = performance.now();
+  const c = st.cutscene;
+  const p = prev.cutscene;
+  const newLine = !!c && c.release === null && (!p || p.line !== c.line || p.zoneIndex !== c.zoneIndex);
+  if (st.openBeatId !== prev.openBeatId || st.letterPage !== prev.letterPage || newLine) pageShownAt = performance.now();
 });
 
 export function continueOn(): boolean {
@@ -43,7 +46,8 @@ export function continueOn(): boolean {
   const now = performance.now();
   if (now - lastContinue < CONTINUE_COOLDOWN) return true;
   // a page still inside its hold just ignores the press (without restarting the cooldown)
-  if (st.openBeatId && !(st.cutscene && st.cutscene.release === null) && now - pageShownAt < PAGE_HOLD) return true;
+  const narrating = !!st.cutscene && st.cutscene.release === null;
+  if ((st.openBeatId || narrating) && now - pageShownAt < PAGE_HOLD) return true;
   lastContinue = now;
   if (st.cutscene && st.cutscene.release === null) {
     if (st.cutscene.t > 0.4) st.advanceCutscene();
