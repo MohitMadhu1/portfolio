@@ -6,7 +6,7 @@ import { chapterForZone } from '@/content/story';
 import { ZONES } from '@/content/zones';
 import type { CardLink } from '@/content/cards';
 import { ALL_BEATS, LANDMARK_BY_ID, nearestLandmark } from '@/experience/info/reveal';
-import { NARRATION_CPS, NARRATION_DELAY, usePortfolioStore } from '@/experience/state/store';
+import { NARRATION_DELAY, usePortfolioStore } from '@/experience/state/store';
 import { GlyphText } from './kit/GlyphText';
 import { HandCard } from './kit/HandCard';
 import { Letter } from './Letter';
@@ -69,7 +69,10 @@ function Box({
       </HandCard>
       {more ? (
         <HandCard className="dlg__next" jitter={4}>
-          <span aria-hidden>▼</span>
+          <span className="hint-desk">
+            <kbd className="letter__key">Space</kbd> next ›
+          </span>
+          <span className="hint-touch">Tap for next ›</span>
         </HandCard>
       ) : null}
     </div>
@@ -180,14 +183,13 @@ export function StoryBox() {
     const text = lines[cs.line] ?? '';
     const delay = cs.line === 0 ? NARRATION_DELAY : 0.1;
     const elapsed = cs.t - cs.lineStart;
-    const done = elapsed >= delay + text.length / NARRATION_CPS;
     return (
       <Box
         boxKey={`n-${cs.zoneIndex}`}
         speaker="Mohit"
         accent={zone.palette.accent}
         kicker={`${cs.line + 1} / ${lines.length}`}
-        more={done}
+        more
         onClick={() => usePortfolioStore.getState().advanceCutscene()}
       >
         <p className="dlg__text">

@@ -38,9 +38,9 @@ export type CutsceneState = {
 export const NARRATION_DELAY = 0.45;
 export const NARRATION_CPS = 35;
 /** Seconds a finished narration line stays before the next one (if nobody clicks). */
-export const NARRATION_HOLD = 2.8;
-export const CUT_BLEND_IN = 1.3;
-export const CUT_BLEND_OUT = 1.25;
+export const NARRATION_HOLD = 4.5;
+export const CUT_BLEND_IN = 2.2;
+export const CUT_BLEND_OUT = 2.4;
 
 export type StoreState = {
   /** Zone intro cutscene in progress (camera, letterbox and narration), or null. */

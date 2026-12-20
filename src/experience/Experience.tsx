@@ -10,6 +10,7 @@ import type { HeatmapSummary } from '@/content/githubHeatmap';
 import { AudioController } from '@/experience/audio/AudioEngine';
 import { IntroDiveScene } from '@/experience/camera/IntroDive';
 import { MonsoonRain } from '@/experience/fx/MonsoonRain';
+import { ContinueButton } from '@/ui/ContinueButton';
 import { useProgressInput } from '@/experience/input/useProgressInput';
 import { detectInitialQualityTier, dprForTier } from '@/experience/perf/quality';
 import { usePortfolioStore } from '@/experience/state/store';
@@ -58,14 +59,13 @@ function SceneRoot({
 
   return (
     <>
+      {/* only steps down, and only on the title screen: a tier change resizes the canvas and
+          its buffers, which stalls the GPU for up to a second; mid-walk that reads as a freeze */}
       <PerformanceMonitor
         onDecline={() => {
-          const cur = usePortfolioStore.getState().quality;
+          const { quality: cur, introState } = usePortfolioStore.getState();
+          if (introState !== 'title' || cur === 'low') return;
           setQuality(cur === 'high' ? 'medium' : 'low');
-        }}
-        onIncline={() => {
-          const cur = usePortfolioStore.getState().quality;
-          if (cur === 'low') setQuality('medium');
         }}
       />
       <MonsoonRain />
@@ -124,6 +124,7 @@ export function Experience({ heatmap }: { heatmap?: HeatmapSummary }) {
       <SectionBanner />
       <OutroOverlay />
       <WalkCoach />
+      <ContinueButton />
 
       {webglStatus === 'ready' ? (
         <Canvas

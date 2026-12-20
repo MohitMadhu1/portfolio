@@ -102,9 +102,9 @@ const degToS = (deg: number): number => (deg / 360) * PLANET_CIRCUMFERENCE;
 const LAP: [string, number][] = [
   ['hello-street', 16],
   ['campus-quad', 22],
-  ['broadcast-circuit', 22],
+  ['broadcast-circuit', 13],
   ['page-yard', 20],
-  ['xr-lab', 22],
+  ['xr-lab', 13],
   ['project-district', 42],
   ['paper-hall', 23],
   ['toolbox-market', 22],

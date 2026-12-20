@@ -3,7 +3,6 @@
  * Mohit's one "why" line when you first arrive (never a fact the landmarks show), and
  * cutscene `lines`, used only to open the walk. Keep each line short: it is typed on screen.
  */
-import { CV } from './cv';
 
 export type CameraShot = 'swing' | 'craneUp' | 'lowHero' | 'flyby' | 'dolly';
 
@@ -38,25 +37,22 @@ export const STORY: Chapter[] = [
   },
   {
     zoneId: 'broadcast-circuit',
-    place: 'BCC Media Network',
-    sub: 'Software Engineer Intern · Oct 2026 to now',
-    url: CV.experience[0].organizationUrl,
+    place: 'Work & research',
+    sub: 'BCC Media · BeHooked.ai · HCI Lab',
     lines: [],
     shot: 'swing',
   },
   {
     zoneId: 'page-yard',
-    place: 'BeHooked.ai',
-    sub: 'Full Stack Developer Intern · Aug to Oct 2026',
-    url: CV.experience[1].organizationUrl,
+    place: 'Work & research',
+    sub: 'BCC Media · BeHooked.ai · HCI Lab',
     lines: [],
     shot: 'dolly',
   },
   {
     zoneId: 'xr-lab',
-    place: 'The HCI Lab',
-    sub: 'Research Intern · Mar 2025 to now',
-    url: CV.experience[2].organizationUrl,
+    place: 'Work & research',
+    sub: 'BCC Media · BeHooked.ai · HCI Lab',
     lines: [],
     shot: 'lowHero',
   },

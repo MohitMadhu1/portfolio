@@ -20,7 +20,7 @@ export function clampS(s: number): number {
  * STRIDE_NEAR metres of a stop it is back to a normal walk, so you never fly past one.
  */
 const STOP_S = LANDMARKS.map((l) => l.s).sort((a, b) => a - b);
-export const GAP_STRIDE = 4;
+export const GAP_STRIDE = 2.6;
 const STRIDE_NEAR = 2.5;
 const STRIDE_FAR = 7;
 

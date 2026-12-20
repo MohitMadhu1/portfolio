@@ -42,7 +42,8 @@ export function SectionBanner() {
   if (!shown) return null;
   const { section, number } = shown.place;
   const accent = ZONES[ZONES.findIndex((z) => z.id === section.zones[0])]?.palette.accent ?? '#FF5A1F';
-  const places = section.zones.map((id) => chapterForZone(id)?.place ?? id);
+  // streets that share one stop share one name, so each name is listed once
+  const places = [...new Set(section.zones.map((id) => chapterForZone(id)?.place ?? id))];
   return (
     <div
       className={`section-banner${reading ? ' section-banner--away' : ''}`}

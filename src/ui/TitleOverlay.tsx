@@ -48,7 +48,7 @@ export function TitleOverlay() {
         </Link>
         <TitleTiles />
         <p className="title-hint">
-          swipe up to walk
+          he walks by himself · tap Skip ahead to hurry
         </p>
       </div>
     </div>

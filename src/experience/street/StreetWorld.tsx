@@ -4,14 +4,15 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import {
+  BufferAttribute,
   BufferGeometry,
   CatmullRomCurve3,
   Color,
   Float32BufferAttribute,
   type Group,
-  InstancedMesh,
   type Material,
   Matrix4,
+  Mesh as MeshClass,
   type Mesh,
   MeshBasicMaterial,
   Quaternion,
@@ -24,10 +25,13 @@ import { PLANET_CIRCUMFERENCE, PLANET_RADIUS, ZONES, zoneAtS } from '@/content/z
 import { ZoneBeatsRenderer } from '@/experience/info/ZoneBeatsRenderer';
 import { usePortfolioStore } from '@/experience/state/store';
 import { planetDirectionAt, planetQuaternionAt, roadOffsetAtS } from '@/experience/world/placement';
+import { BrandSet } from '@/experience/info/BrandSet';
 import { buildLayout, type Placement, type PolePoint } from './layout';
 import { KIT_COLORS, TINTED, toon } from './materials';
 
 const KIT_URL = '/models/kit.glb';
+/** Metres of street per baked prop chunk. */
+const CHUNK_S = 8;
 useGLTF.preload(KIT_URL);
 
 /** Road lateral offset only (vertical dips are ignored so the street sits flush on the planet). */
@@ -202,39 +206,81 @@ function useKitParts(): Record<string, KitPart[]> {
   }, [gltf]);
 }
 
+/**
+ * A stretch of street's props, baked into two static meshes (one that casts shadows, one that doesn't):
+ * every placement's copy of every kit part, already moved into place, with its material colour
+ * stored per vertex. One draw call per mesh per pass, instead of one per kit part (~1000 before).
+ */
 function ZoneKit({ placements, parts }: { placements: Placement[]; parts: Record<string, KitPart[]> }) {
   const meshes = useMemo(() => {
-    const byProp = new Map<string, Placement[]>();
+    const buckets = { cast: [] as [KitPart, Placement][], rest: [] as [KitPart, Placement][] };
     for (const p of placements) {
-      const list = byProp.get(p.prop) ?? [];
-      list.push(p);
-      byProp.set(p.prop, list);
+      const small = p.prop.length > 0 && !p.prop.startsWith('house') && p.prop !== 'banyan';
+      const cast = !small || p.prop === 'power_pole' || p.prop === 'auto' || p.prop === 'vending';
+      for (const part of parts[p.prop] ?? []) (cast ? buckets.cast : buckets.rest).push([part, p]);
     }
-    const result: InstancedMesh[] = [];
     const m4 = new Matrix4();
+    const nm = new Matrix4();
+    const v = new Vector3();
     const c = new Color();
-    for (const [prop, list] of byProp) {
-      for (const part of parts[prop] ?? []) {
-        const tinted = TINTED.has(part.materialName);
-        const mat = tinted ? toon('#FFFFFF', 'tinted') : toon(KIT_COLORS[part.materialName] ?? '#CCCCCC', part.materialName);
-        const im = new InstancedMesh(part.geometry, mat, list.length);
-        list.forEach((p, i) => {
-          im.setMatrixAt(i, placementMatrix(p, m4));
-          if (tinted) im.setColorAt(i, c.set(p.tint[part.materialName as 'wall' | 'wall2' | 'accent']));
-        });
-        im.instanceMatrix.needsUpdate = true;
-        if (im.instanceColor) im.instanceColor.needsUpdate = true;
-        im.computeBoundingSphere();
-        const small = prop.length > 0 && !prop.startsWith('house') && prop !== 'banyan';
-        im.castShadow = !small || prop === 'power_pole' || prop === 'auto' || prop === 'vending';
-        im.receiveShadow = true;
-        result.push(im);
+    const out: Mesh[] = [];
+    for (const [key, items] of Object.entries(buckets)) {
+      if (!items.length) continue;
+      let nVerts = 0;
+      let nIdx = 0;
+      for (const [part] of items) {
+        const g = part.geometry;
+        nVerts += g.attributes.position.count;
+        nIdx += g.index ? g.index.count : g.attributes.position.count;
       }
+      const pos = new Float32Array(nVerts * 3);
+      const nor = new Float32Array(nVerts * 3);
+      const col = new Float32Array(nVerts * 3);
+      const idx = nVerts > 65535 ? new Uint32Array(nIdx) : new Uint16Array(nIdx);
+      let vo = 0;
+      let io = 0;
+      for (const [part, p] of items) {
+        const g = part.geometry;
+        placementMatrix(p, m4);
+        nm.copy(m4).invert().transpose();
+        const tinted = TINTED.has(part.materialName);
+        c.set(tinted ? p.tint[part.materialName as 'wall' | 'wall2' | 'accent'] : (KIT_COLORS[part.materialName] ?? '#CCCCCC'));
+        const P = g.attributes.position;
+        const N = g.attributes.normal;
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(m4);
+          pos[(vo + i) * 3] = v.x;
+          pos[(vo + i) * 3 + 1] = v.y;
+          pos[(vo + i) * 3 + 2] = v.z;
+          if (N) v.fromBufferAttribute(N, i).transformDirection(nm);
+          else v.set(0, 1, 0);
+          nor[(vo + i) * 3] = v.x;
+          nor[(vo + i) * 3 + 1] = v.y;
+          nor[(vo + i) * 3 + 2] = v.z;
+          col[(vo + i) * 3] = c.r;
+          col[(vo + i) * 3 + 1] = c.g;
+          col[(vo + i) * 3 + 2] = c.b;
+        }
+        if (g.index) for (let i = 0; i < g.index.count; i++) idx[io + i] = g.index.getX(i) + vo;
+        else for (let i = 0; i < P.count; i++) idx[io + i] = vo + i;
+        vo += P.count;
+        io += g.index ? g.index.count : P.count;
+      }
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+      geo.setAttribute('color', new Float32BufferAttribute(col, 3));
+      geo.setIndex(new BufferAttribute(idx, 1));
+      geo.computeBoundingSphere();
+      const mesh = new MeshClass(geo, kitMaterial());
+      mesh.castShadow = key === 'cast';
+      mesh.receiveShadow = true;
+      out.push(mesh);
     }
-    return result;
+    return out;
   }, [placements, parts]);
 
-  useEffect(() => () => meshes.forEach((m) => m.dispose()), [meshes]);
+  useEffect(() => () => meshes.forEach((m) => m.geometry.dispose()), [meshes]);
   return (
     <>
       {meshes.map((m) => (
@@ -242,6 +288,17 @@ function ZoneKit({ placements, parts }: { placements: Placement[]; parts: Record
       ))}
     </>
   );
+}
+
+let kitMat: Material | null = null;
+/** One shared toon material for every baked prop: white, tinted by the vertex colours. */
+function kitMaterial() {
+  if (!kitMat) {
+    const m = toon('#FFFFFF', 'kit-vc').clone();
+    m.vertexColors = true;
+    kitMat = m;
+  }
+  return kitMat;
 }
 
 // ------------------------------------------------------------------ wires
@@ -309,6 +366,7 @@ function Beats() {
       {mounted.map((z) => (
         <ZoneBeatsRenderer key={z.id} zone={z} />
       ))}
+      <BrandSet />
     </>
   );
 }
@@ -317,10 +375,20 @@ export function StreetWorld() {
   const groupRef = useRef<Group>(null);
   const parts = useKitParts();
   const layout = useMemo(() => buildLayout(), []);
-  const byZone = useMemo(
-    () => ZONES.map((z) => layout.placements.filter((p) => p.zone === z.index)),
-    [layout],
-  );
+  // props baked in short stretches of street, so the ones behind the planet's curve can be skipped
+  const chunks = useMemo(() => {
+    const out = new Map<string, Placement[]>();
+    for (const p of layout.placements) {
+      const along = Math.floor((((p.s % PLANET_CIRCUMFERENCE) + PLANET_CIRCUMFERENCE) % PLANET_CIRCUMFERENCE) / CHUNK_S);
+      // the far filler wraps round the planet's sides, so it gets its own chunks per side
+      const band = Math.abs(p.lateral) < 20 ? 0 : Math.sign(p.lateral);
+      const k = `${along}:${band}`;
+      const list = out.get(k) ?? [];
+      list.push(p);
+      out.set(k, list);
+    }
+    return [...out.entries()];
+  }, [layout]);
   const poleMatrix = useMemo(
     () => (p: PolePoint) =>
       placementMatrix({ s: p.s, lateral: p.lateral, yaw: p.side > 0 ? Math.PI / 2 : -Math.PI / 2, scale: 1 }, new Matrix4()),
@@ -336,8 +404,8 @@ export function StreetWorld() {
       <group ref={groupRef}>
         <Ground />
         <StreetRoad />
-        {byZone.map((list, i) => (
-          <ZoneKit key={ZONES[i].id} placements={list} parts={parts} />
+        {chunks.map(([k, list]) => (
+          <ZoneKit key={k} placements={list} parts={parts} />
         ))}
         <Wires poles={layout.poles} poleMatrix={poleMatrix} />
         <Beats />

@@ -1,4 +1,5 @@
 import { CV } from './cv';
+import type { BrandId } from './brands';
 
 /** The 3D marker a card stands in. */
 export type CardShape = 'exhibit' | 'stat' | 'sign' | 'orbiters' | 'post' | 'project' | 'garden';
@@ -30,6 +31,8 @@ export type Card = {
   badge?: string;
   /** The opening card: a bigger greeting. */
   hero?: boolean;
+  /** Dressed in this company's or project's own look, and the street with it. */
+  brand?: BrandId;
 };
 
 const [bcc, behooked, hci] = CV.experience;
@@ -56,7 +59,15 @@ const job = (
   {
     statFrom,
     ...extra
-  }: { id: string; label: string; speaker: string; stat?: Card['stat']; chips?: string[]; statFrom?: number },
+  }: {
+    id: string;
+    label: string;
+    speaker: string;
+    stat?: Card['stat'];
+    chips?: string[];
+    statFrom?: number;
+    brand: BrandId;
+  },
 ): Card => ({
   shape: 'exhibit',
   title: e.role,
@@ -100,11 +111,17 @@ export const CARDS: Record<string, Card[]> = {
     },
   ],
 
-  'broadcast-circuit': [
-    job(bcc, { id: 'job.bcc', label: 'Work', speaker: bcc.organization, chips: ['Web app', 'FastAPI', 'MCP server'] }),
-  ],
+  // the three jobs are one stop, one page each: the street dresses up as each company in turn
+  'broadcast-circuit': [],
 
   'page-yard': [
+    job(bcc, {
+      id: 'job.bcc',
+      label: 'Work',
+      speaker: bcc.organization,
+      chips: ['Web app', 'FastAPI', 'MCP server'],
+      brand: 'bcc',
+    }),
     job(behooked, {
       id: 'job.behooked',
       label: 'Work',
@@ -112,18 +129,19 @@ export const CARDS: Record<string, Card[]> = {
       stat: { value: '10+', caption: 'responsive pages built for the platform revamp' },
       statFrom: 0,
       chips: ['React', 'Next.js'],
+      brand: 'behooked',
     }),
-  ],
-
-  'xr-lab': [
     job(hci, {
       id: 'job.hci',
       label: 'Research',
       speaker: 'The HCI Lab',
       stat: { value: '2', caption: 'papers with the University of Bremen (ACM CHI, IEEE ISMAR)' },
       chips: ['Unity', 'XR', 'LLMs', 'Backend'],
+      brand: 'hci',
     }),
   ],
+
+  'xr-lab': [],
 
 
   'project-district': [antiraging, mockback, gnn, billbhai].map((pr, i) => ({
@@ -151,6 +169,7 @@ export const CARDS: Record<string, Card[]> = {
     ][i],
     chips: pr.stack,
     links: projectLinks(pr),
+    brand: (['antiraging', 'mockback', 'gnn', 'billbhai'] as const)[i],
   })),
 
   'paper-hall': [
@@ -248,9 +267,7 @@ export type Stop = { id: string; label: string; cards: Card[] };
 const ZONE_LABEL: Record<string, string> = {
   'hello-street': 'Start here',
   'campus-quad': 'Education',
-  'broadcast-circuit': 'Work',
-  'page-yard': 'Work',
-  'xr-lab': 'Research',
+  'page-yard': 'Experience',
   'project-district': 'Projects',
   'paper-hall': 'Papers',
   'trophy-plaza': 'Wins',
@@ -262,6 +279,6 @@ const ZONE_LABEL: Record<string, string> = {
 export const STOPS: Record<string, Stop[]> = Object.fromEntries(
   Object.entries(CARDS).map(([zoneId, cards]) => [
     zoneId,
-    [{ id: `${zoneId}#1`, label: ZONE_LABEL[zoneId] ?? cards[0]?.label ?? 'Read', cards }],
+    cards.length ? [{ id: `${zoneId}#1`, label: ZONE_LABEL[zoneId] ?? cards[0]?.label ?? 'Read', cards }] : [],
   ]),
 );

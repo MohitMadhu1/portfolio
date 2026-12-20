@@ -3,17 +3,47 @@
 import { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { ZONES } from '@/content/zones';
-import { LANDMARKS, findNearestReadStop, nearestLandmark, nextReadStopS, prevReadStopS } from '@/experience/info/reveal';
+import { LANDMARKS, findNearestReadStop, nearestLandmark } from '@/experience/info/reveal';
 import {
   capLead,
-  decayTouchVelocity,
-  detentAtS,
   stepCriticallyDampedSpring,
-  touchDeltaToSDelta,
-  wheelDeltaToSDelta,
 } from '@/experience/input/progressPhysics';
-import { freshWheel, letterWheel, markLetterOpened, turnLetterPage } from '@/experience/info/letter';
+import { markLetterOpened } from '@/experience/info/letter';
+import {
+  WALK,
+  HURRY,
+  continueOn,
+  goBack,
+  isHurrying,
+  stopHurry,
+} from '@/experience/input/autoWalk';
 import { usePortfolioStore } from '@/experience/state/store';
+
+/** How close the walk comes to a stop before its letter opens (m). */
+const ARRIVE = 0.06;
+/** A skip brakes harder than the walk's own braking (WALK.brake), m/s^2. */
+const HURRY_DECEL = 2.6;
+/** Pace (m/s) the walk still has as it reaches a stop, and sets off with. */
+const STOP_PACE = 0.3;
+
+/**
+ * The auto walk's pace at `s`: cruising in the gaps, braking smoothly into the next stop at a
+ * constant deceleration and pulling away from the last one the same way (v^2 = v0^2 + 2ad), so
+ * arriving looks like a person slowing to a halt, not a sudden drop in speed.
+ */
+function walkSpeed(s: number, hurrying: boolean, leftId: string | undefined): number {
+  let next = Infinity;
+  let prev = Infinity;
+  for (const l of LANDMARKS) {
+    if (l.s >= s - 0.001 && l.id !== leftId) next = Math.min(next, l.s - s);
+    if (l.s <= s) prev = Math.min(prev, s - l.s);
+  }
+  const cruise = WALK.cruise * (hurrying ? HURRY : 1);
+  const a = hurrying ? HURRY_DECEL : WALK.brake;
+  const brake = Math.sqrt(STOP_PACE * STOP_PACE + 2 * a * Math.max(0, next));
+  const launch = Math.sqrt(STOP_PACE * STOP_PACE + 2 * WALK.brake * Math.max(0, prev));
+  return Math.min(cruise, brake, launch);
+}
 
 /**
  * Walking forward stops at the next letter not read yet: however hard you scroll, you glide
@@ -47,77 +77,25 @@ function capAtStop(from: number, delta: number): number {
   return delta;
 }
 
+/**
+ * The walk plays by itself (see autoWalk). The only controls: Space / Enter / → skip ahead,
+ * ← / Backspace go back a page or a letter. Scrolling and swiping do nothing any more.
+ */
 export function useProgressInput(containerRef: React.RefObject<HTMLDivElement | null>) {
   const springVelRef = useRef(0);
+  // the auto walk's current pace (m/s): it ramps toward walkSpeed, never jumps to it
+  const paceRef = useRef(0);
   const smoothedVRef = useRef(0);
-  const keysRef = useRef({
-    forward: false,
-    backward: false,
-    shift: false,
-  });
-  const keyHoldSecRef = useRef(0);
-  const backHoldSecRef = useRef(0);
   const clickTimestampsRef = useRef<number[]>([]);
   const konamiIdxRef = useRef(0);
-  const lastInputMsRef = useRef(0);
-  const swipeRef = useRef(0);
-  const swipeUsedRef = useRef(false);
-  const snappedSinceInputRef = useRef(true);
-  const touchRef = useRef<{
-    active: boolean;
-    x: number;
-    y: number;
-    moved: number;
-    velS: number;
-    lastTime: number;
-  }>({
-    active: false,
-    x: 0,
-    y: 0,
-    moved: 0,
-    velS: 0,
-    lastTime: 0,
-  });
+  const tapRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
-    const noteInput = () => {
-      lastInputMsRef.current = performance.now();
-      snappedSinceInputRef.current = false;
-      usePortfolioStore.getState().markInteracted();
-    };
-
-    let lastAdvanceMs = 0;
-    const turnPage = (dir: 1 | -1) => {
-      if (turnLetterPage(dir)) noteInput();
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const state = usePortfolioStore.getState();
-      if (state.introState !== 'walking' && state.introState !== 'outro') return;
-      if (state.fastTravel?.active) return;
-      if (state.cutscene && state.cutscene.release === null) {
-        // scrolling advances the narration (one step per gesture)
-        const now = performance.now();
-        if (Math.abs(e.deltaY) + Math.abs(e.deltaX) > 4 && now - lastAdvanceMs > 420 && state.cutscene.t > 0.6) {
-          lastAdvanceMs = now;
-          state.advanceCutscene();
-        }
-        return;
-      }
-      if (state.openBeatId) {
-        letterWheel(e);
-        noteInput();
-        return;
-      }
-      freshWheel();
-      const delta = wheelDeltaToSDelta(e.deltaX, e.deltaY, e.deltaMode, state.sTarget, state.foundBeats);
-      state.nudgeSTarget(capAtStop(state.sTarget, capLead(state.s, state.sTarget, delta)));
-      noteInput();
-    };
+    // the page itself never scrolls under the walk
+    const onWheel = (e: WheelEvent) => e.preventDefault();
 
     const konamiSeq = [
       'ArrowUp',
@@ -135,7 +113,6 @@ export function useProgressInput(containerRef: React.RefObject<HTMLDivElement | 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-
       const state = usePortfolioStore.getState();
 
       // Konami code detector (toggles monsoon mode)
@@ -150,171 +127,76 @@ export function useProgressInput(containerRef: React.RefObject<HTMLDivElement | 
         konamiIdxRef.current = e.key === konamiSeq[0] ? 1 : 0;
       }
 
-      if (state.cutscene && state.cutscene.release === null) {
-        if ([' ', 'Enter', 'ArrowDown', 'ArrowRight', 'PageDown', 'e', 'E'].includes(e.key)) {
+      if (state.introState === 'title') {
+        // Space / Enter press the big Start button
+        if ((e.key === ' ' || e.key === 'Enter') && !(target && target.closest('a, button'))) {
           e.preventDefault();
-          if (!e.repeat && state.cutscene.t > 0.4) state.advanceCutscene();
-        } else if (e.key === 'Escape') {
-          state.endCutscene();
+          document.querySelector<HTMLButtonElement>('.start-slab')?.click();
         }
         return;
       }
-
-      if (state.introState !== 'walking' && state.introState !== 'outro') {
-        if (e.key === 'Home') state.startFastTravel(0);
-        else if (e.key === 'End') state.startFastTravel(ZONES[ZONES.length - 1].startS);
+      if (state.cutscene && state.cutscene.release === null && e.key === 'Escape') {
+        state.endCutscene();
         return;
       }
-
-      if (state.openBeatId) {
-        if (['ArrowDown', 'ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) {
-          e.preventDefault();
-          if (!e.repeat) turnPage(1);
-          return;
-        }
-        if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) {
-          e.preventDefault();
-          if (!e.repeat) turnPage(-1);
-          return;
-        }
-      }
-
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        keysRef.current.forward = true;
-        keysRef.current.shift = e.shiftKey;
-        noteInput();
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        keysRef.current.backward = true;
-        keysRef.current.shift = e.shiftKey;
-        noteInput();
-      } else if (e.key === 'Shift') {
-        keysRef.current.shift = true;
-      } else if (e.key === 'PageDown') {
-        e.preventDefault();
-        state.setSTarget(nextReadStopS(state.sTarget));
-        noteInput();
-      } else if (e.key === 'PageUp') {
-        e.preventDefault();
-        state.setSTarget(prevReadStopS(state.sTarget));
-        noteInput();
-      } else if (e.key === 'Home') {
+      if (e.key === 'Home') {
         e.preventDefault();
         state.startFastTravel(0);
-      } else if (e.key === 'End') {
+        return;
+      }
+      if (e.key === 'End') {
         e.preventDefault();
         state.startFastTravel(ZONES[ZONES.length - 1].startS);
-      } else if (e.key === ' ') {
+        return;
+      }
+      if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') {
+        // a focused button or link keeps its own Enter / Space
+        if (e.key !== 'ArrowRight' && target && target.closest('a, button')) return;
         e.preventDefault();
-        state.triggerJump();
+        if (!e.repeat) continueOn();
+      } else if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (!e.repeat) goBack();
       }
     };
 
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-        keysRef.current.forward = false;
-      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-        keysRef.current.backward = false;
-      } else if (e.key === 'Shift') {
-        keysRef.current.shift = false;
-      }
-    };
-
+    // a tap or click on the street makes Mohit hop (five quick ones: a backflip)
     const onPointerDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement | null)?.closest('[data-hud]')) return;
-      touchRef.current = {
-        active: true,
-        x: e.clientX,
-        y: e.clientY,
-        moved: 0,
-        velS: 0,
-        lastTime: performance.now(),
-      };
+      tapRef.current = (e.target as HTMLElement | null)?.closest('[data-hud]')
+        ? null
+        : { x: e.clientX, y: e.clientY };
     };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (!touchRef.current.active) return;
-      const dx = e.clientX - touchRef.current.x;
-      const dy = e.clientY - touchRef.current.y;
-      touchRef.current.x = e.clientX;
-      touchRef.current.y = e.clientY;
-      touchRef.current.moved += Math.abs(dx) + Math.abs(dy);
-
-      // Touch drags move the road; mouse click/drag just tracks click-to-jump
-      if (e.pointerType !== 'mouse' && touchRef.current.moved > 4) {
-        const now = performance.now();
-        const dt = Math.max(0.008, (now - touchRef.current.lastTime) / 1000);
-        touchRef.current.lastTime = now;
-        const state = usePortfolioStore.getState();
-        if (state.cutscene && state.cutscene.release === null) return;
-        if (state.openBeatId) {
-          // a swipe turns one page: up for the next, down for the previous
-          swipeRef.current += dy;
-          if (!swipeRef.current || Math.abs(swipeRef.current) < 36 || swipeUsedRef.current) return;
-          swipeUsedRef.current = true;
-          turnPage(swipeRef.current < 0 ? 1 : -1);
-          return;
-        }
-        const raw = touchDeltaToSDelta(dx, dy, state.sTarget, state.foundBeats);
-        const delta = capAtStop(state.sTarget, capLead(state.s, state.sTarget, raw));
-        state.nudgeSTarget(delta);
-        touchRef.current.velS = delta / dt;
-        noteInput();
-      }
-    };
-
     const onPointerUp = (e: PointerEvent) => {
-      if (!touchRef.current.active) return;
-      const wasTap = touchRef.current.moved < 8;
-      touchRef.current.active = false;
-      swipeRef.current = 0;
-      swipeUsedRef.current = false;
+      const tap = tapRef.current;
+      tapRef.current = null;
+      if (!tap || Math.abs(e.clientX - tap.x) + Math.abs(e.clientY - tap.y) > 8) return;
       const state = usePortfolioStore.getState();
-      if (state.introState !== 'walking') return;
-      if (state.cutscene && state.cutscene.release === null) {
-        // a tap / click advances the narration
-        if (wasTap) state.advanceCutscene();
-        return;
-      }
-      if (state.openBeatId) {
-        // a tap on the street turns the page too
-        if (wasTap && !(e.target as HTMLElement | null)?.closest('[data-hud]')) turnPage(1);
-        return;
-      }
-      if (wasTap && !(e.target as HTMLElement | null)?.closest('[data-hud]')) {
-        const now = performance.now();
-        clickTimestampsRef.current = clickTimestampsRef.current.filter((t) => now - t < 2000);
-        clickTimestampsRef.current.push(now);
-        if (clickTimestampsRef.current.length >= 5) {
-          clickTimestampsRef.current = [];
-          state.triggerBackflip();
-        } else {
-          state.triggerJump();
-        }
+      if (state.introState !== 'walking' || state.openBeatId) return;
+      if (state.cutscene && state.cutscene.release === null) return;
+      const now = performance.now();
+      clickTimestampsRef.current = clickTimestampsRef.current.filter((t) => now - t < 2000);
+      clickTimestampsRef.current.push(now);
+      if (clickTimestampsRef.current.length >= 5) {
+        clickTimestampsRef.current = [];
+        state.triggerBackflip();
+      } else {
+        state.triggerJump();
       }
     };
 
     el.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
     el.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
-
     return () => {
       el.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
       el.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
     };
   }, [containerRef]);
 
-  // Step input, momentum, snap-to-read, and critically damped spring per frame
+  // Walk on by itself, open letters on arrival, and ease the walker along a critically damped spring
   useFrame((_, rawDelta) => {
     const dt = Math.min(0.05, rawDelta);
     const state = usePortfolioStore.getState();
@@ -322,11 +204,11 @@ export function useProgressInput(containerRef: React.RefObject<HTMLDivElement | 
     if (state.fastTravel?.active) {
       springVelRef.current = 0;
       smoothedVRef.current = 0;
+      stopHurry();
       state.stepFastTravel(dt);
       return;
     }
 
-    // Arriving at a stop opens its letter and holds you there
     const inCutscene = !!state.cutscene && state.cutscene.release === null;
     // the stop just left counts again once the walk has passed through to its other side
     const left = state.leftStop;
@@ -334,53 +216,27 @@ export function useProgressInput(containerRef: React.RefObject<HTMLDivElement | 
     if (!state.openBeatId && state.introState === 'walking' && !inCutscene) {
       // judged by where you are heading: the walker may still be catching up
       const stop = nearestLandmark(state.sTarget);
-      // only when heading into it: stepping back out of a letter must not reopen it
-      if (stop && stop.id !== state.leftStop?.id && Math.abs(stop.s - state.sTarget) <= stop.reach) {
-        // met from ahead (walking back) it opens at its last page and plays in reverse
-        state.openBeat(stop.id, state.s > stop.s + 0.05);
+      // the walk glides right up to the stop (see walkSpeed) and only then opens it, so it never
+      // lurches the last metre
+      if (stop && stop.id !== state.leftStop?.id && Math.abs(stop.s - state.sTarget) <= ARRIVE) {
+        state.openBeat(stop.id);
         markLetterOpened();
         state.setSTarget(stop.s);
-        keysRef.current.forward = false;
-        keysRef.current.backward = false;
-        touchRef.current.velS = 0;
+        stopHurry();
       }
     }
 
-    const { forward, backward, shift } = keysRef.current;
-    const dir = inCutscene || state.openBeatId ? 0 : (forward ? 1 : 0) - (backward ? 1 : 0);
-    if (dir < 0) {
-      backHoldSecRef.current += dt;
-      if (backHoldSecRef.current >= 3.0 && !state.eggs.moonwalk) {
-        state.setEgg('moonwalk', true);
-      }
-    } else {
-      backHoldSecRef.current = 0;
-      if (state.eggs.moonwalk) state.setEgg('moonwalk', false);
+    // walking on by itself between the letters (a skip only makes it quicker)
+    if (inCutscene) stopHurry();
+    if (inCutscene || state.openBeatId) paceRef.current = 0;
+    if (state.introState === 'walking' && !inCutscene && !state.openBeatId) {
+      const want = walkSpeed(state.sTarget, isHurrying(), state.leftStop?.id);
+      // speeding up is gradual (a skip too); slowing follows the braking curve, which is gentle
+      const up = (isHurrying() ? 3 : 0.9) * dt;
+      paceRef.current = Math.min(want, paceRef.current + up);
+      const step = paceRef.current * dt;
+      state.nudgeSTarget(capAtStop(state.sTarget, capLead(state.s, state.sTarget, step)));
     }
-
-    if (dir !== 0) {
-      keyHoldSecRef.current = Math.min(0.25, keyHoldSecRef.current + dt);
-      const accel = keyHoldSecRef.current / 0.25;
-      const maxSpeed = shift ? 6.0 : 2.2;
-      const step = dir * maxSpeed * accel * dt * detentAtS(state.sTarget, state.foundBeats);
-      state.nudgeSTarget(capAtStop(state.sTarget, step));
-      lastInputMsRef.current = performance.now();
-      snappedSinceInputRef.current = false;
-    } else {
-      keyHoldSecRef.current = 0;
-    }
-
-    // Touch momentum when released
-    if (!touchRef.current.active && Math.abs(touchRef.current.velS) > 0.05) {
-      state.nudgeSTarget(capAtStop(state.sTarget, capLead(state.s, state.sTarget, touchRef.current.velS * dt)));
-      touchRef.current.velS = decayTouchVelocity(touchRef.current.velS, dt);
-      lastInputMsRef.current = performance.now();
-      snappedSinceInputRef.current = false;
-    } else if (!touchRef.current.active) {
-      touchRef.current.velS = 0;
-    }
-
-    // (no idle snapping: a stop opens its letter by itself, and pulling you onto one would reopen it)
 
     const prevS = state.s;
     const { value: nextS, velocity: nextSpringVel } = stepCriticallyDampedSpring(

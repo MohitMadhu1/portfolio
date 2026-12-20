@@ -8,7 +8,6 @@ import { useFrame, useThree } from '@react-three/fiber';
 import {
   Color,
   DepthTexture,
-  HalfFloatType,
   type InstancedMesh,
   Mesh,
   MeshNormalMaterial,
@@ -18,12 +17,15 @@ import {
   PlaneGeometry,
   Scene,
   Sphere,
+  SRGBColorSpace,
   ShaderMaterial,
   Vector2,
   Vector3,
   WebGLRenderTarget,
 } from 'three';
+import { BRANDS } from '@/content/brands';
 import { PLANET_RADIUS, ZONES, zoneAtS } from '@/content/zones';
+import { LANDMARK_BY_ID } from '@/experience/info/reveal';
 import { usePortfolioStore } from '@/experience/state/store';
 
 function smoothstep(a: number, b: number, x: number) {
@@ -36,11 +38,20 @@ function diveEase(t: number) {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
+/** A display-space hex colour as a vector, for colours applied after the grade. */
+function hexVec(hex: string, out: Vector3): Vector3 {
+  const n = parseInt(hex.slice(1), 16);
+  return out.set(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
 const PLANET_CENTER = new Vector3(0, -PLANET_RADIUS, 0);
 const pTmp = new Vector3();
 const pTmp2 = new Vector3();
 /** Extra angle (rad) kept past the horizon, so long shadows and tall roofs never pop. */
 const CULL_SLACK = 0.12;
+/** Street-view lens strength (uK) and the render-target oversize that cancels its magnification. */
+const LENS_K = 0.14;
+const LENS_SUPERSAMPLE = 1 + LENS_K;
 
 const FRAG = /* glsl */ `
 #include <packing>
@@ -53,6 +64,9 @@ uniform vec3 uSkyTop, uSkyHorizon, uInk, uSpaceColor, uSunDir;
 uniform mat4 uProjInv, uCamWorld;
 uniform vec2 uPlanetUv;
 uniform float uPlanetR, uCine, uAspect;
+// a company's or project's look over the whole street (display-space colours)
+uniform float uTheme;
+uniform vec3 uThLow, uThMid, uThHigh, uThSkyTop, uThSkyHor;
 varying vec2 vUv;
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -121,7 +135,8 @@ void main(){
   } else {
     // aerial perspective toward the horizon colour sells the planet's curve
     // (kept light from orbit: the whole planet is "far" there and would wash out to beige)
-    col = mix(col, uSkyHorizon, smoothstep(26.0, 120.0, zC) * mix(0.45, 0.06, uSpace));
+    // (kept light: a heavy wash read as a pale cloud lying over the far houses)
+    col = mix(col, uSkyHorizon, smoothstep(45.0, 150.0, zC) * mix(0.28, 0.06, uSpace));
   }
 
   // ----- ink edges: depth discontinuities + normal creases
@@ -192,6 +207,17 @@ void main(){
   g = mix(vec3(l), g, 1.16);
   g = mix(g, g * g * (3.0 - 2.0 * g), 0.22);
   g *= mix(vec3(0.97, 0.99, 1.05), vec3(1.035, 1.0, 0.96), smoothstep(0.15, 0.85, l));
+
+  // a themed page: the street is reprinted in the brand's three inks (shadows, mids, lights),
+  // and the sky becomes its gradient with the clouds still faintly there
+  if (uTheme > 0.001) {
+    float lt = dot(g, vec3(0.2126, 0.7152, 0.0722));
+    vec3 tone = lt < 0.5 ? mix(uThLow, uThMid, lt * 2.0) : mix(uThMid, uThHigh, lt * 2.0 - 1.0);
+    vec3 tsky = mix(uThSkyHor, uThSkyTop, smoothstep(0.3, 1.0, vUv.y));
+    tsky = mix(tsky, tone, 0.2);
+    // about half strength: the street keeps its own colours under the brand's tint
+    g = mix(g, mix(tone, tsky, isSky), uTheme * mix(0.4, 0.58, isSky));
+  }
   gl_FragColor = vec4(clamp(g, 0.0, 1.0), 1.0);
 }
 `;
@@ -209,8 +235,12 @@ export function InkRenderer() {
   const { gl, scene, camera, size } = useThree();
 
   const res = useMemo(() => {
-    const colorRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
-    const normalRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+    // 8-bit targets: half the memory traffic of half-float, and every phone GPU can draw into
+    // them (some can't draw into multisampled half-float targets at all). The colour target
+    // stores sRGB, so dark tones don't band. No MSAA: the ink lines cover the stair-steps,
+    // and the lens supersampling below smooths the rest.
+    const colorRT = new WebGLRenderTarget(1, 1, { colorSpace: SRGBColorSpace });
+    const normalRT = new WebGLRenderTarget(1, 1);
     normalRT.depthTexture = new DepthTexture(1, 1);
     const normalMat = new MeshNormalMaterial();
     const mat = new ShaderMaterial({
@@ -224,7 +254,7 @@ export function InkRenderer() {
         tDepth: { value: normalRT.depthTexture },
         uRes: { value: new Vector2(1, 1) },
         uTime: { value: 0 },
-        uK: { value: 0.14 },
+        uK: { value: LENS_K },
         uSpace: { value: 1 },
         uBoil: { value: 1 },
         uNear: { value: 0.2 },
@@ -238,6 +268,12 @@ export function InkRenderer() {
         uPlanetUv: { value: new Vector2(0.5, 0.5) },
         uPlanetR: { value: 0.3 },
         uCine: { value: 0 },
+        uTheme: { value: 0 },
+        uThLow: { value: new Vector3() },
+        uThMid: { value: new Vector3() },
+        uThHigh: { value: new Vector3() },
+        uThSkyTop: { value: new Vector3() },
+        uThSkyHor: { value: new Vector3() },
         uAspect: { value: 1 },
         uSunDir: { value: new Vector3(-0.35, 0.32, -0.88) },
         uProjInv: { value: camera.projectionMatrixInverse },
@@ -250,14 +286,17 @@ export function InkRenderer() {
     return { colorRT, normalRT, normalMat, mat, quadScene, quadCam };
   }, [camera]);
 
+  // the canvas pixel ratio changes with the quality tier; the targets must follow it
+  const dpr = useThree((s) => s.viewport.dpr);
   useEffect(() => {
-    const dpr = gl.getPixelRatio();
-    const w = Math.max(1, Math.floor(size.width * dpr));
-    const h = Math.max(1, Math.floor(size.height * dpr));
+    // the fisheye magnifies the centre by (1 + uK): render that much bigger so the lens
+    // samples one texel per screen pixel there, instead of stretching (and blurring) the frame
+    const w = Math.max(1, Math.floor(size.width * dpr * LENS_SUPERSAMPLE));
+    const h = Math.max(1, Math.floor(size.height * dpr * LENS_SUPERSAMPLE));
     res.colorRT.setSize(w, h);
     res.normalRT.setSize(w, h);
     res.mat.uniforms.uRes.value.set(w, h);
-  }, [gl, size, res]);
+  }, [dpr, size, res]);
 
   useEffect(
     () => () => {
@@ -270,6 +309,7 @@ export function InkRenderer() {
   );
 
   const cTop = useMemo(() => new Color(), []);
+  const vTmp = useMemo(() => new Vector3(), []);
   const cHor = useMemo(() => new Color(), []);
   const cTmp = useMemo(() => new Color(), []);
   const hidden = useMemo<Object3D[]>(() => [], []);
@@ -303,6 +343,24 @@ export function InkRenderer() {
             1 - smoothstep(0.55, 0.9, diveEase(st.diveElapsed / 2.8))
           : 0;
     u.uSpace.value = space;
+    // a themed page (a job or project): ease the street into its brand's colours, and between
+    // brands as the pages turn; back to the street's own when the letter closes
+    const open = st.openBeatId ? LANDMARK_BY_ID.get(st.openBeatId) : undefined;
+    const brandId = open?.cards[Math.min(st.letterPage, open.cards.length - 1)]?.brand;
+    const ease = Math.min(1, delta * 2.2);
+    if (brandId) {
+      const w = BRANDS[brandId].world;
+      const keys = ['uThLow', 'uThMid', 'uThHigh', 'uThSkyTop', 'uThSkyHor'] as const;
+      const hexes = [w.low, w.mid, w.high, w.skyTop, w.skyHorizon];
+      // the first brand is set at once (it fades in from 0); later ones blend across
+      const snap = u.uTheme.value < 0.02;
+      keys.forEach((key, i) => {
+        hexVec(hexes[i], vTmp);
+        if (snap) u[key].value.copy(vTmp);
+        else u[key].value.lerp(vTmp, ease);
+      });
+    }
+    u.uTheme.value += ((brandId && !st.reducedMotion ? 1 : 0) - u.uTheme.value) * ease;
     // cinematic framing while a letter is open
     u.uCine.value += ((st.openBeatId && !st.reducedMotion ? 1 : 0) - u.uCine.value) * Math.min(1, delta * 2.5);
     u.uAspect.value = size.width / Math.max(1, size.height);
@@ -316,7 +374,7 @@ export function InkRenderer() {
       const ang = Math.asin(Math.min(1, PLANET_RADIUS / Math.max(dist, PLANET_RADIUS + 0.01)));
       u.uPlanetR.value = (Math.tan(ang) / Math.tan(fovY / 2)) * 0.5;
     }
-    u.uK.value = st.reducedMotion ? 0.05 : intro === 'diving' ? 0.14 + 0.35 * space : 0.14;
+    u.uK.value = st.reducedMotion ? 0.05 : intro === 'diving' ? LENS_K + 0.35 * space : LENS_K;
     const cam = camera as PerspectiveCamera;
     u.uNear.value = cam.near;
     u.uFar.value = cam.far;

@@ -24,6 +24,11 @@ function ease(t: number) {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
+function smoother(t: number) {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
 /** cubic-bezier(0.5, 0, 0.1, 1): slow start, long soft landing. Used for every camera blend. */
 function bezierEase(x: number) {
   const t = Math.max(0, Math.min(1, x));
@@ -38,6 +43,36 @@ function bezierEase(x: number) {
     else hi = u;
   }
   return 3 * (1 - u) * u * u + u * u * u;
+}
+
+/** `out` = between a and b by w, moving round the boy at `off` on an arc (angle, radius and height). */
+function arcBlend(out: Vector3, a: Vector3, b: Vector3, off: number, w: number) {
+  const ta = Math.atan2(a.x - off, a.z);
+  let tb = Math.atan2(b.x - off, b.z);
+  if (tb - ta > Math.PI) tb -= 2 * Math.PI;
+  if (ta - tb > Math.PI) tb += 2 * Math.PI;
+  const ra = Math.hypot(a.x - off, a.z);
+  const rb = Math.hypot(b.x - off, b.z);
+  const th = ta + (tb - ta) * w;
+  // pulled in a little mid-swing, so the arc stays over the road and clear of the kerb's poles
+  const rr = ra + (rb - ra) * w - Math.sin(Math.PI * w) * 0.9;
+  return out.set(off + Math.sin(th) * rr, a.y + (b.y - a.y) * w, Math.cos(th) * rr);
+}
+
+const dA = new Vector3();
+const dB = new Vector3();
+/** Look-at point for `pos`: heading and tilt eased from look a (from aP) to look b (from bP). */
+function aimBlend(out: Vector3, pos: Vector3, aP: Vector3, aT: Vector3, bP: Vector3, bT: Vector3, w: number) {
+  dA.copy(aT).sub(aP).normalize();
+  dB.copy(bT).sub(bP).normalize();
+  const ya = Math.atan2(dA.x, dA.z);
+  let yb = Math.atan2(dB.x, dB.z);
+  if (yb - ya > Math.PI) yb -= 2 * Math.PI;
+  if (ya - yb > Math.PI) yb += 2 * Math.PI;
+  const yaw = ya + (yb - ya) * w;
+  const pitch = Math.asin(dA.y) + (Math.asin(dB.y) - Math.asin(dA.y)) * w;
+  const c = Math.cos(pitch);
+  return out.set(pos.x + Math.sin(yaw) * c * 5, pos.y + Math.sin(pitch) * 5, pos.z + Math.cos(yaw) * c * 5);
 }
 
 /** Point on a circle round the boy: theta 0 = behind him (chase side), PI = in front of him. */
@@ -131,7 +166,8 @@ export function StreetCamera() {
     wantT.set(off + px * 0.25, -0.7, -6.5);
 
     // outro: lift away to orbit over the last 2 m
-    const outro = Math.max(0, Math.min(1, (s - (PLANET_CIRCUMFERENCE - 2.5)) / 2.5));
+    // outro: a slow crane up and away to orbit over the last 8 m
+    const outro = Math.max(0, Math.min(1, (s - (PLANET_CIRCUMFERENCE - 8)) / 7.5));
     if (outro > 0) {
       const e = ease(outro);
       want.lerp(ORBIT_POS, e);
@@ -162,7 +198,9 @@ export function StreetCamera() {
         letterSide.current = landmarkSide(stop) === 'L' ? -1 : 1;
         letterSince.current += dt;
       } else letterSince.current = 0;
-      letterW.current += ((stop && !reducedMotion ? 1 : 0) - letterW.current) * Math.min(1, dt * 1.8);
+      // eases in to the letter's framing, and back out more slowly so leaving a stop glides
+      const letterRate = stop ? 1.6 : 1.1;
+      letterW.current += ((stop && !reducedMotion ? 1 : 0) - letterW.current) * Math.min(1, dt * letterRate);
       const lw = bezierEase(letterW.current);
       if (lw > 0.001) {
         const side = letterSide.current;
@@ -173,24 +211,34 @@ export function StreetCamera() {
         want.lerp(letterP, lw);
         wantT.lerp(letterT, lw);
       }
-      const k = 1 - Math.exp(-7 * dt);
+      const k = 1 - Math.exp(-4.5 * dt);
       pos.lerp(want, k);
       tgt.lerp(wantT, k);
       if (cs && !reducedMotion) {
         const chapter = chapterForZone(ZONES[cs.zoneIndex].id);
         if (chapter) {
           shotPose(chapter.shot, Math.min(1, cs.t / 10), off, shotP, shotT);
-          const wIn = bezierEase(cs.t / CUT_BLEND_IN);
-          const wOut = cs.release === null ? 0 : bezierEase((cs.t - cs.release) / CUT_BLEND_OUT);
+          // smootherstep: an even swing in and out, no burst of speed in the middle
+          const wIn = smoother(cs.t / CUT_BLEND_IN);
+          const wOut = cs.release === null ? 0 : smoother((cs.t - cs.release) / CUT_BLEND_OUT);
           const w = wIn * (1 - wOut);
-          pos.copy(want).lerp(shotP, w);
-          tgt.copy(wantT).lerp(shotT, w);
+          // swing round him on an arc at a steady distance (a straight line from behind him to
+          // in front of him would pass close by and whip the view round)
+          arcBlend(pos, want, shotP, off, w);
+          // and turn the view by its heading and tilt, not by sliding the point it looks at
+          aimBlend(tgt, pos, want, wantT, shotP, shotT, w);
         }
       }
     }
 
     cam.position.copy(pos);
     cam.lookAt(tgt);
+    // dev only: a test harness can record every camera frame to check transitions are smooth
+    if (process.env.NODE_ENV !== 'production') {
+      const rec = (window as unknown as { __camRec?: unknown[] }).__camRec;
+      if (rec)
+        rec.push([dt, pos.x, pos.y, pos.z, tgt.x, tgt.y, tgt.z, cam.fov, s, st.openBeatId ? 1 : 0, st.cutscene ? 1 : 0, introState]);
+    }
     // road tilt, eased so it never snaps
     const rollWant = !reducedMotion && introState === 'walking' ? roadOffsetAtS(s).rollRad * 0.4 : 0;
     roll.current += (rollWant - roll.current) * Math.min(1, dt * 4);
@@ -226,17 +274,19 @@ export function StreetCamera() {
   return (
     <>
       <object3D ref={sunTarget} />
+      {/* 1024² over a ±18 m box: about as sharp as the old 2048² over ±22, at a quarter of the
+          cost of redrawing it every frame (the world turns under the sun as you walk) */}
       <directionalLight
         ref={sunRef}
         color="#FFF3DE"
         intensity={2.4}
         castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
-        shadow-camera-left={-22}
-        shadow-camera-right={22}
-        shadow-camera-top={22}
-        shadow-camera-bottom={-22}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-left={-18}
+        shadow-camera-right={18}
+        shadow-camera-top={18}
+        shadow-camera-bottom={-18}
         shadow-camera-near={1}
         shadow-camera-far={70}
         shadow-bias={-0.0004}

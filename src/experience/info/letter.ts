@@ -81,7 +81,8 @@ export function turnLetterPage(dir: 1 | -1, { force = false } = {}): boolean {
     st.finishBeat(stop.id);
     st.closeBeat();
     st.setLeftStop({ id: stop.id, s: stop.s, reach: stop.reach, dir: 1 });
-    st.setSTarget(stop.s + stop.reach + 1.6);
+    // just past it: the walk pulls away by itself from here, ramping up its pace (no lurch)
+    st.setSTarget(stop.s + 0.02);
   } else if (next < 0) {
     st.closeBeat();
     st.setLeftStop({ id: stop.id, s: stop.s, reach: stop.reach, dir: -1 });
