@@ -17,17 +17,18 @@ const ALIAS = {
   pgvector: 'postgresql',
   'PyTorch Geometric': 'pyg',
   FAISS: 'meta',
+  'Redux Toolkit': 'redux',
 };
 
 /** Every tool name used on a card. Keep in step with src/content/cv.ts. */
 const TOOLS = [
-  'Python', 'JavaScript', 'TypeScript', 'Java', 'C', 'SQL', 'HTML/CSS',
-  'Node.js', 'Express.js', 'NestJS', 'Django', 'Django REST Framework', 'FastAPI', 'REST APIs', 'Celery', 'OAuth', 'JWT', 'SSE',
-  'React', 'Next.js', 'Tailwind CSS',
+  'Python', 'JavaScript', 'TypeScript', 'Java', 'C', 'C#', 'SQL', 'HTML/CSS',
+  'Node.js', 'Express.js', 'NestJS', 'Django', 'Django REST Framework', 'FastAPI', 'REST APIs', 'WebSockets', 'Celery', 'OAuth', 'JWT', 'SSE',
+  'React', 'Next.js', 'Redux Toolkit', 'Tailwind CSS',
   'PostgreSQL', 'MySQL', 'Supabase', 'Redis', 'pgvector', 'ChromaDB', 'FAISS',
   'LangChain', 'LangGraph', 'Hugging Face', 'RAG', 'MCP', 'MCP server', 'PyTorch', 'PyTorch Geometric', 'scikit-learn', 'NumPy', 'Pandas',
-  'Google Cloud Platform (GCP)', 'AWS', 'Docker', 'Linux', 'Git', 'GitHub', 'Vercel', 'Render',
-  'Jest', 'Swagger', 'VS Code', 'Claude Code', 'Unity',
+  'Google Cloud Platform (GCP)', 'AWS', 'Docker', 'Linux', 'Git', 'GitHub', 'GitHub Actions', 'Vercel', 'Render',
+  'Jest', 'Vitest', 'Swagger', 'VS Code', 'Claude Code', 'Unity', 'OpenXR',
 ];
 
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9+#]/g, '');

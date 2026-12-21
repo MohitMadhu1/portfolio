@@ -55,7 +55,7 @@ export function BrandMark({ id }: { id: BrandId }) {
     return (
       <span className="brand-mark brand-mark--gnn" aria-label={b.name}>
         <GraphGlyph />
-        Video<em>GNN</em>
+        Glitch<em>GNN</em>
       </span>
     );
   }

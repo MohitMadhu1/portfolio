@@ -248,7 +248,7 @@ export function Z07ProjectDistrict({ heatmap }: { heatmap?: HeatmapSummary }) {
         </Text>
       </DistrictProp>
 
-      {/* 7c Graph Observatory (AI Video Detection GNN — private, no repo/demo doors) */}
+      {/* 7c Graph Observatory (Gameplay glitch detection GNN — private, no repo/demo doors) */}
       <DistrictProp s={subS(2, 0.25)} lateral={-6.5}>
         <mesh position={[0, 1.2, 0]} castShadow>
           <cylinderGeometry args={[2.4, 2.8, 2.4, 14]} />

@@ -57,7 +57,7 @@ export const BRANDS: Record<BrandId, Brand> = {
   // a research paper: black ink on white with the preprint red
   gnn: {
     id: 'gnn',
-    name: 'Video GNN',
+    name: 'Glitch GNN',
     world: { low: '#1A1A1A', mid: '#B31B1B', high: '#FAFAFA', skyTop: '#FAFAFA', skyHorizon: '#EADCDC' },
     plate: { bg: '#0B0A1F', rim: '#B28CFF' },
   },

@@ -1622,7 +1622,7 @@ a.zone-head__place:hover { text-decoration: underline 2px var(--accent); text-un
 .letter[data-brand='mockback'] .letter__nav--next,
 .letter[data-brand='mockback'] .letter__btn { background: #FF1493; color: #FFF; box-shadow: 4px 4px 0 #00E5FF; }
 
-/* ---------- Video GNN (research, no site): the first page of a paper */
+/* ---------- Glitch GNN (research, no site): the first page of a paper */
 :is(.letter, .brand-sky)[data-brand='gnn'] {
   --b-bg: #FFFFFF; --b-ink: #111; --b-muted: #666; --b-line: #DDD; --b-accent: #B31B1B; --b-on-accent: #FFF;
   --b-radius: 0; --b-border: 1px solid #CCC; --b-shadow: 0 2px 0 #E8E8E8, 0 30px 70px -14px rgba(0, 0, 0, 0.5);
@@ -1736,7 +1736,7 @@ a.zone-head__place:hover { text-decoration: underline 2px var(--accent); text-un
 .bp--mockback .bp-mark { font-size: 0; }
 .bp--mockback .bp-mark::before { content: '✱'; font-size: 14px; color: #FF1493; }
 
-/* Video GNN: a paper; serif, ruled number like a table, numbered contributions, plain keywords */
+/* Glitch GNN: a paper; serif, ruled number like a table, numbered contributions, plain keywords */
 .bp--gnn { font: 400 14px / 1.5 Georgia, 'Times New Roman', serif; color: #111; }
 .bp--gnn .bp-kicker { font: italic 400 12.5px Georgia, serif; letter-spacing: 0.02em; text-transform: none; color: #666; }
 .bp--gnn .bp-title { font: 700 clamp(19px, 2.4vw, 23px) / 1.22 Georgia, 'Times New Roman', serif; }

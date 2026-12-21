@@ -3,6 +3,9 @@ import { TOOL_ICONS, type ToolIcon } from './toolIcons';
 /** Tools with no logo in the set: concepts, or brands that asked to be removed. */
 const BADGE_TOOLS: Record<string, string> = {
   SQL: 'SQL',
+  'C#': 'C#',
+  WebSockets: 'WS',
+  OpenXR: 'XR',
   'REST APIs': 'REST',
   OAuth: 'OA',
   SSE: 'SSE',
