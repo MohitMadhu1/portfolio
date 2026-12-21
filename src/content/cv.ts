@@ -134,9 +134,9 @@ export const CV = {
       period: 'March 2025 – Present',
       location: 'Chittoor, Andhra Pradesh',
       bullets: [
-        'Designing the data pipeline for a DRDO funded training system, syncing 5 sensor streams such as ECG and EMG.',
         'Rebuilt an AI voice coach backend for rehab in Node.js, cutting reply time from 16 seconds to 0.5 with streaming.',
         'Wrote the LLM chatbot backend for Tirumala AR to answer visitor questions in real time using their context.',
+        'Programmed hand tracking for 10+ rehab gestures, with an algorithm that adapts to each patient.',
         'Published 2 papers (ACM CHI, IEEE ISMAR) in collaboration with the University of Bremen.',
       ],
       techTags: ['Node.js', 'LLMs', 'WebSockets', 'XR'],
